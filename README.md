@@ -25,6 +25,10 @@ The CSS hides the horizontal tab strip, the title bar above the sidebar, and the
 
 On macOS, **Show in Finder** opens the folder *around* the profile with the profile highlighted. The `chrome` folder goes inside the highlighted folder, not next to it.
 
+### Keep the window when its last tab closes
+
+Closing a space's last tab from the sidebar leaves a fresh New Tab in its place. Firefox's own Ctrl+W (⌘W) closes the whole window when it's the only tab left, before an extension can step in. To make it leave an empty tab instead, set `browser.tabs.closeWindowWithLastTab` to `false` in `about:config`. The setup page includes this step.
+
 ### Import from Arc
 
 ⚙ Settings → **Import from Arc** opens a wizard that reads Arc's `StorableSidebar.json` (you pick the file; nothing leaves your machine) and recreates your Arc spaces: pinned tabs with their nested folders, favorites, and today's tabs. Arc's profiles come along too — each space keeps its profile grouping, matched to your Firefox containers by name (Arc's "Work" lands in a "Work" profile, reused if it already exists), and the wizard shows the mapping so you can point any Arc profile at a different Firefox profile, a new one, or Default. Add Arc's `User Data/Local State` file in the wizard to carry the profile names over. Imported tabs arrive unloaded and load the first time you click them, so importing hundreds of tabs is free until you use them. Optionally each imported space gets its own profile.
@@ -53,7 +57,8 @@ Tabs always open in their space's profile. Ctrl/Cmd+T, links from other apps, an
 
 - **Click** a tab to open it (unloaded tabs load on click). **Middle-click** or **×** closes it.
 - **Double-click** a tab, folder or the space name to rename it.
-- **Right-click** anything for more actions: pin/unpin, move to another space, unload, new folder, edit/delete space.
+- **Undo** with Ctrl+Z (⌘Z on Mac) while the sidebar has focus: it reverts the last change to your spaces, such as closing, pinning or unpinning, moving, renaming, clearing, or deleting a folder or space. Closed tabs come back with their history. Ctrl+Shift+Z (⌘⇧Z) or Ctrl+Y redoes. The last 20 steps are kept until Firefox restarts.
+- **Right-click** anything for more actions: pin/unpin, duplicate, move to another space, unload, new folder, edit/delete space. **Duplicate** opens a copy of the tab right below it, pinned if the original is pinned.
 - **Drag** tabs and folders to reorder them, pin or unpin (drag across the divider), or nest them into folders. Drop a tab on a space dot to move it to that space. Drag dots to reorder spaces.
 - **Quick switcher**: Ctrl+Shift+Space (Cmd+Shift+Space on Mac), or the Spaces toolbar button, opens a popup that searches every space, every tab (pinned and temporary, in any space) and the archive. Enter jumps there — switching spaces, waking sleeping tabs, or restoring archived ones as needed. With nothing typed it lists your spaces and most recent tabs.
 - **Switch spaces** by clicking a dot, swiping sideways with two fingers over the sidebar, or pressing Ctrl+Alt+←/→ (Control+Option on Mac).

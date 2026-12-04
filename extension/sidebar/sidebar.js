@@ -101,11 +101,14 @@ function render() {
   renderHeader();
   $('#tabbar-tip').hidden = !!S.settings.tabBarTipDismissed;
   renderTree();
-  // When a different tab became active (e.g. picked in the quick switcher), bring its
-  // row into view; its folders are already expanded by the background.
+  // When a different tab became active (e.g. picked in the quick switcher), or the active
+  // tab moved (e.g. into a folder), bring its row into view; its folders are already
+  // expanded by the background.
   const activeRow = document.querySelector('.row.active');
-  if (activeRow && activeRow.dataset.id !== lastActiveRowId) {
-    lastActiveRowId = activeRow.dataset.id;
+  const ent = activeRow && index.get(activeRow.dataset.id);
+  const key = ent && `${ent.section}/${ent.parentId}/${ent.node.id}`;
+  if (activeRow && key !== lastActiveRowId) {
+    lastActiveRowId = key;
     activeRow.scrollIntoView({ block: 'nearest' });
   }
   renderDots();
@@ -316,6 +319,20 @@ document.addEventListener('mousedown', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') hideMenu();
 });
+
+// Cmd/Ctrl+Z undoes the last change to your spaces, Cmd/Ctrl+Shift+Z (or Ctrl+Y) redoes it.
+// Only while the sidebar has focus: on a page those keys belong to the page.
+document.addEventListener('keydown', async (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || editing) return;
+  const key = e.key.toLowerCase();
+  const isRedo = (key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey && !e.metaKey);
+  if (!isRedo && !(key === 'z' && !e.shiftKey)) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  e.preventDefault();
+  hideMenu();
+  const label = await call(isRedo ? 'redo' : 'undo');
+  if (label) toast(`${isRedo ? 'Redo' : 'Undo'}: ${label}`);
+});
 window.addEventListener('blur', hideMenu);
 
 const spaceLabel = (s) => `${s.emoji ? `${s.emoji} ` : ''}${s.name}`;
@@ -331,6 +348,7 @@ function tabMenu(ent) {
     ent.section === 'temp'
       ? { label: 'Pin tab', run: () => move('pinned') }
       : { label: 'Unpin tab', run: () => move('temp') },
+    { label: 'Duplicate', run: () => call('duplicateNode', { nodeId: n.id }) },
     { label: 'Rename…', run: () => startRename(rowFor(n.id)) },
     ent.section === 'pinned' && { label: 'Edit URL…', run: () => startEditUrl(rowFor(n.id)) },
     n.pinnedUrl && n.drifted && { label: 'Back to pinned page', run: () => call('resetPinned', { nodeId: n.id }) },

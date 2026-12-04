@@ -2,7 +2,7 @@
 
 import {
   state, loadState, reindex, link, getSpace, getEntry, entryByTab, tabIndex, makeTabNode, makeSpace,
-  spaceTabNodes, scheduleSave,
+  spaceTabNodes, scheduleSave, expandAncestors,
 } from './store.js';
 import { enqueue, fire, setAfterTask } from './queue.js';
 import {
@@ -15,9 +15,16 @@ import { addPort, post, scheduleBroadcast, buildView } from './view.js';
 import { runExpiry } from './archive.js';
 import { scheduleBackup, noteLocalChange, watchBookmarks, hasBookmarkAccess } from './backup.js';
 import { restoreShortcuts, watchShortcuts } from './shortcuts.js';
+import { snapshot, record } from './undo.js';
 import { DEFAULT_STORE, SPACE_COLORS } from '../shared/constants.js';
 
 setAfterTask((label) => {
+  // Whatever just happened (a tab dropped into a collapsed folder, a folder moved into
+  // another), the current tab of every window stays visible in the sidebar.
+  for (const tabId of activeTab.values()) {
+    const entry = entryByTab(tabId);
+    if (entry) expandAncestors(entry.node.id);
+  }
   scheduleSave();
   scheduleBroadcast();
   // The sync's own changes to the model are written in the same run; counting them as
@@ -194,6 +201,28 @@ browser.commands.onCommand.addListener((name) => {
 // The quick-switcher popup only runs searches and jumps; it doesn't get state pushes.
 const POPUP_COMMANDS = new Set(['quickSearch', 'switchSpace', 'revealFolder', 'activateNode', 'restoreArchive']);
 
+// Sidebar commands that change the user's spaces can be undone (undo.js); the label is
+// what the sidebar names when undoing or redoing one.
+const UNDOABLE = {
+  closeNode: 'Close tab',
+  deleteNode: 'Remove tab',
+  deleteFolder: 'Delete folder',
+  moveNode: 'Move',
+  createFolder: 'New folder',
+  renameNode: 'Rename',
+  clearTemp: 'Clear',
+  createSpace: 'New space',
+  updateSpace: 'Edit space',
+  deleteSpace: 'Delete space',
+  reorderSpaces: 'Reorder spaces',
+  setPinnedUrl: 'Edit URL',
+  duplicateNode: 'Duplicate',
+  newTab: 'New tab',
+  restoreArchive: 'Restore',
+  deleteArchive: 'Delete from archive',
+  clearArchive: 'Clear archive',
+};
+
 browser.runtime.onConnect.addListener((port) => {
   const match = /^(sidebar|popup):(\d+)$/.exec(port.name);
   if (!match) return;
@@ -209,7 +238,13 @@ browser.runtime.onConnect.addListener((port) => {
     }
     enqueue(async () => {
       await ensureWindow(windowId);
-      return fn(msg.args || {}, { windowId });
+      const label = UNDOABLE[msg.name];
+      const before = label ? snapshot() : null;
+      try {
+        return await fn(msg.args || {}, { windowId });
+      } finally {
+        if (before) record(label, before);
+      }
     }, msg.name).then(
       (result) => post(port, { type: 'reply', id: msg.id, result }),
       (err) => post(port, { type: 'reply', id: msg.id, error: String(err?.message || err) }),

@@ -35,6 +35,7 @@ import {
 import { archiveNode, runExpiry } from './archive.js';
 import { scheduleBroadcast } from './view.js';
 import { enqueue } from './queue.js';
+import { snapshot, clearHistoryIfChanged } from './undo.js';
 import { CONTAINER_COLORS, CONTAINER_ICONS, DEFAULT_STORE } from '../shared/constants.js';
 
 export const ROOT_TITLE = 'Spaces';
@@ -894,9 +895,11 @@ export async function runSync() {
     for (const id of R.ids) known.add(id);
     const B = await loadBase();
     const T = await enqueue(async () => {
+      const before = snapshot();
       const L = localTree(B);
       const plan = merge(B, L, R, state.localEditAt || 0);
       await apply(plan, L, R);
+      clearHistoryIfChanged(before);
       return localTree(B);
     }, 'profileSync');
     writing = true;

@@ -71,3 +71,7 @@ export const USERCHROME_CSS = `/* Spaces: hide Firefox's horizontal tab strip */
 `;
 
 export const USERCHROME_PREF = 'toolkit.legacyUserProfileCustomizations.stylesheets';
+
+// With this false, closing a window's last tab leaves an empty New Tab instead of closing
+// the window. Extensions can't set it, so the setup page asks the user to.
+export const CLOSE_WINDOW_PREF = 'browser.tabs.closeWindowWithLastTab';

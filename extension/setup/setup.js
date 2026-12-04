@@ -1,8 +1,9 @@
-import { USERCHROME_CSS, USERCHROME_PREF } from '../shared/constants.js';
+import { USERCHROME_CSS, USERCHROME_PREF, CLOSE_WINDOW_PREF } from '../shared/constants.js';
 
 const $ = (sel) => document.querySelector(sel);
 
 $('#pref-name').textContent = USERCHROME_PREF;
+$('#close-pref-name').textContent = CLOSE_WINDOW_PREF;
 $('#css').textContent = USERCHROME_CSS;
 
 let toastTimer = null;
@@ -14,7 +15,7 @@ function toast(text) {
   toastTimer = setTimeout(() => { el.hidden = true; }, 2500);
 }
 
-const COPY = { pref: USERCHROME_PREF, css: USERCHROME_CSS };
+const COPY = { pref: USERCHROME_PREF, closePref: CLOSE_WINDOW_PREF, css: USERCHROME_CSS };
 for (const btn of document.querySelectorAll('[data-copy]')) {
   btn.addEventListener('click', () => {
     navigator.clipboard.writeText(COPY[btn.dataset.copy]).then(

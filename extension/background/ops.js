@@ -244,6 +244,21 @@ export async function ensureNotActive(tabId, windowId) {
   }
 }
 
+// Closing the only tab the window's space has open would make Firefox fall back to a
+// hidden tab from another space, or close the whole window when it has no other tab.
+// Open a fresh New Tab in the space first, so it always keeps one.
+export async function keepATab(tabId) {
+  const t = liveTabs.get(tabId);
+  if (!t || !isActiveTab(tabId)) return;
+  const spaceId = windowSpace.get(t.windowId);
+  const space = getSpace(spaceId);
+  if (!space) return;
+  let tabs;
+  try { tabs = await browser.tabs.query({ windowId: t.windowId }); } catch { return; }
+  if (tabs.some((x) => x.id !== tabId && !x.pinned && entryByTab(x.id)?.space.id === spaceId)) return;
+  await newTabInSpace(space, t.windowId);
+}
+
 export async function applyTheme(windowId) {
   if (!browser.theme) return;
   try {

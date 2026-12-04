@@ -2,18 +2,19 @@
 // sidebar that sent it, and may return a value to the sidebar.
 
 import {
-  state, getSpace, getEntry, unlink, detachNode, insertNode, listFor, reindex, makeTabNode,
+  state, getSpace, getEntry, link, unlink, detachNode, insertNode, listFor, reindex, makeTabNode,
   makeFolder, makeSpace, spaceTabNodes, tabNodesIn, expandAncestors,
 } from './store.js';
 import {
   windowSpace, activeTab, liveTabs, expectedRemovals, refreshContainers, storeExists, isActiveTab, runtime,
   switchSpace, openTabForNode, newTabInSpace, reopenInContainer, ensureNotActive, applyVisibilityAll,
-  applyTheme, applyThemeAll, scheduleOrderSync, relocate,
+  applyTheme, applyThemeAll, scheduleOrderSync, relocate, keepATab,
 } from './ops.js';
 import { archiveNode, runExpiry } from './archive.js';
 import { UserError } from './queue.js';
 import { resetPinnedNode } from './events.js';
 import { scheduleBackup, hasBookmarkAccess, readBackup, adoptBookmarks } from './backup.js';
+import { undo, redo, clearHistory } from './undo.js';
 import { CONTAINER_COLORS, CONTAINER_ICONS, DEFAULT_STORE } from '../shared/constants.js';
 
 function tabEntry(nodeId) {
@@ -174,6 +175,7 @@ export const commands = {
     const entry = tabEntry(nodeId);
     const node = entry.node;
     const tabId = node.tabId;
+    if (tabId != null) await keepATab(tabId);
     if (entry.section === 'pinned') {
       // Pinned tabs stay in the sidebar, unloaded and reset to their pinned page.
       if (tabId == null) return;
@@ -192,6 +194,7 @@ export const commands = {
     if (!entry) return;
     if (entry.node.type === 'folder') return commands.deleteFolder({ nodeId });
     const tabId = entry.node.tabId;
+    if (tabId != null) await keepATab(tabId);
     detachNode(nodeId);
     if (tabId != null) await browser.tabs.remove(tabId).catch(() => {});
   },
@@ -202,6 +205,46 @@ export const commands = {
     if (!entry || entry.node.type !== 'folder') return;
     entry.list.splice(entry.list.indexOf(entry.node), 1, ...entry.node.children);
     reindex();
+  },
+
+  // A copy of the tab right below it, in the same section and folder (a pinned tab's copy
+  // is pinned too), opened and focused. An open tab is copied with its history.
+  async duplicateNode({ nodeId }, { windowId }) {
+    const entry = tabEntry(nodeId);
+    const src = entry.node;
+    const live = src.tabId != null ? liveTabs.get(src.tabId) : null;
+    const node = makeTabNode({
+      url: live?.url || src.url, title: live?.title || src.title, favIconUrl: live?.favIconUrl || src.favIconUrl,
+    });
+    if (src.customTitle) node.customTitle = src.customTitle;
+    if (entry.section === 'pinned') {
+      node.pinnedUrl = src.pinnedUrl || node.url;
+      node.pinnedTitle = src.pinnedTitle || node.title;
+    }
+    insertNode(node, entry.space, entry.section, entry.parent?.id ?? null, entry.list.indexOf(src) + 1);
+    if (windowSpace.get(windowId) !== entry.space.id) await switchSpace(windowId, entry.space.id);
+    let tab = null;
+    if (live && live.windowId === windowId && browser.tabs.duplicate) {
+      tab = await browser.tabs.duplicate(live.id, { active: true, index: live.index + 1 }).catch(() => null);
+    }
+    if (tab) {
+      liveTabs.set(tab.id, tab);
+      link(node, tab.id);
+      activeTab.set(windowId, tab.id);
+    } else {
+      await openTabForNode(node, entry.space, windowId, { active: true });
+    }
+    node.lastActive = Date.now();
+    entry.space.lastActiveNodeId = node.id;
+    scheduleOrderSync(windowId);
+  },
+
+  undo() {
+    return undo();
+  },
+
+  redo() {
+    return redo();
   },
 
   async newTab(_args, { windowId }) {
@@ -578,6 +621,7 @@ export const commands = {
   // One-shot import from the Arc migration wizard (migrate/migrate.html). See addSpaces.
   async importArcSpaces({ spaces: specs }) {
     const { spaces, tabs, profiles, spaceIds } = await addSpaces(specs);
+    clearHistory();
     return { spaces, tabs, profiles, spaceIds };
   },
 
@@ -596,6 +640,7 @@ export const commands = {
     const backup = await readBackup();
     if (!backup || !backup.specs.length) throw new UserError('No saved copy of your spaces was found in your bookmarks.');
     const result = await addSpaces(backup.specs, { merge: true });
+    clearHistory();
     const s = backup.settings;
     if (s) {
       await commands.updateSettings({

@@ -9,6 +9,7 @@ import {
   guardedReopen, isNewTabUrl, switchSpace, newTabInSpace, applyVisibility, applyTheme, scheduleOrderSync,
   openableUrl, storeExists, refreshContainers,
 } from './ops.js';
+import { snapshot, record } from './undo.js';
 import { DEFAULT_STORE } from '../shared/constants.js';
 
 // Firefox's own pinned tabs live in the native tab strip, which userChrome.css hides, so
@@ -77,13 +78,20 @@ export function onTabRemoved(tabId, { isWindowClosing }) {
   if (isWindowClosing) {
     // Closing a window keeps its tabs in the space as unloaded entries, like Arc.
     unlink(entry.node);
-  } else if (entry.section === 'pinned') {
-    // Closing a pinned tab only unloads it.
-    unlink(entry.node);
-    resetPinnedNode(entry.node);
-  } else {
-    detachNode(entry.node.id);
+    return;
   }
+  // The user closed it in Firefox (Ctrl/Cmd+W, the tab strip, ...): undoable from the
+  // sidebar. The node still holds the tab's id here, so undo knows to reopen it.
+  const before = snapshot();
+  const closed = entry.node;
+  if (entry.section === 'pinned') {
+    // Closing a pinned tab only unloads it.
+    unlink(closed);
+    resetPinnedNode(closed);
+  } else {
+    detachNode(closed.id);
+  }
+  record('Close tab', before);
 }
 
 export async function onTabActivated({ tabId, previousTabId, windowId }) {

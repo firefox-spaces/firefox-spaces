@@ -73,10 +73,18 @@ export function createFakeBrowser(snapshot = null) {
     ev.tabs.onActivated.emit({ tabId: tab.id, previousTabId: prev?.id, windowId: tab.windowId });
   }
 
+  // Recently closed tabs, newest first, with their session values (like Firefox).
+  const recentlyClosed = [];
+  let nextSession = 1;
+
   function removeTab(id, isWindowClosing = false) {
     const tab = tabs.get(id);
     if (!tab) throw new Error(`Invalid tab ID: ${id}`);
     const wasActive = tab.active;
+    if (!isWindowClosing) {
+      recentlyClosed.unshift({ sessionId: `s${nextSession++}`, tab: clone(tab), values: { ...tabValues.get(id) } });
+      if (recentlyClosed.length > 25) recentlyClosed.length = 25;
+    }
     tabs.delete(id);
     reindexWindow(tab.windowId);
     ev.tabs.onRemoved.emit(id, { windowId: tab.windowId, isWindowClosing });
@@ -286,6 +294,16 @@ export function createFakeBrowser(snapshot = null) {
           ev.tabs.onUpdated.emit(id, { hidden: false }, clone(t));
         }
       },
+      async duplicate(id, { active = true, index } = {}) {
+        const src = tabs.get(id);
+        if (!src) throw new Error(`Invalid tab ID: ${id}`);
+        const tab = makeTab({ windowId: src.windowId, url: src.url, title: src.title, cookieStoreId: src.cookieStoreId, index: index ?? src.index + 1 });
+        tabValues.set(tab.id, { ...tabValues.get(id) });
+        log.push(['duplicate', id, tab.id]);
+        ev.tabs.onCreated.emit(clone(tab));
+        if (active) activate(tab);
+        return clone(tab);
+      },
       async discard(ids) {
         for (const id of [].concat(ids)) {
           const t = tabs.get(id);
@@ -313,6 +331,23 @@ export function createFakeBrowser(snapshot = null) {
       async getTabValue(id, k) { return tabValues.get(id)?.[k]; },
       async setWindowValue(id, k, v) { windowValues.set(id, { ...windowValues.get(id), [k]: v }); },
       async getWindowValue(id, k) { return windowValues.get(id)?.[k]; },
+      async getRecentlyClosed({ maxResults = 25 } = {}) {
+        return recentlyClosed.slice(0, maxResults).map((c) => ({
+          lastModified: 0, tab: { ...clone(c.tab), sessionId: c.sessionId },
+        }));
+      },
+      async restore(sessionId) {
+        const i = recentlyClosed.findIndex((c) => c.sessionId === sessionId);
+        if (i < 0) throw new Error(`Could not restore ${sessionId}`);
+        const [c] = recentlyClosed.splice(i, 1);
+        const wid = windows.has(c.tab.windowId) ? c.tab.windowId : [...windows.keys()][0];
+        const tab = makeTab({ windowId: wid, url: c.tab.url, title: c.tab.title, cookieStoreId: c.tab.cookieStoreId, index: c.tab.index });
+        tabValues.set(tab.id, { ...c.values });
+        log.push(['restore', tab.id, c.tab.url]);
+        ev.tabs.onCreated.emit(clone(tab));
+        activate(tab);
+        return { lastModified: 0, tab: clone(tab) };
+      },
     },
     storage: {
       local: {
@@ -363,7 +398,7 @@ export function createFakeBrowser(snapshot = null) {
 
   // ---- test helpers ----
   const helpers = {
-    tabs, windows, log, themes, bmOps,
+    tabs, windows, log, themes, bmOps, recentlyClosed,
     grant(p) { granted.add(p); permAdded.emit({ permissions: [p], origins: [] }); },
     revoke(p) { granted.delete(p); permRemoved.emit({ permissions: [p], origins: [] }); },
     bookmarkTree(id = 'root________') { return bmNode(id, true); },
